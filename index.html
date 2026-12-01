@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kuryer Simulator PRO</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;font-family:Arial;background:#87ceeb}
+canvas{display:block}
+#hud{position:fixed;inset:12px 12px auto;display:flex;justify-content:space-between;pointer-events:none;gap:8px}
+.panel{background:#fff0dff0;padding:12px 16px;border-radius:14px;font-weight:bold;box-shadow:0 3px 12px #0002}
+#mission{position:fixed;top:85px;left:12px;max-width:260px}
+#controls{position:fixed;bottom:12px;left:12px;font-size:13px}
+#start{position:fixed;inset:0;background:#0008;display:grid;place-items:center}
+#start section{background:white;padding:30px;border-radius:20px;text-align:center;max-width:380px}
+button{border:0;background:#ff883d;color:white;padding:14px 25px;border-radius:12px;font-weight:bold;font-size:17px;cursor:pointer}
+#crosshair{position:fixed;left:50%;top:50%;color:white;font-size:24px;transform:translate(-50%,-50%);pointer-events:none}
+#toast{position:fixed;top:35%;left:50%;transform:translateX(-50%);background:white;padding:12px 20px;border-radius:12px;display:none;font-weight:bold}
+</style>
+</head>
+<body>
+<div id="hud">
+ <div class="panel">📦 KURYER PRO</div>
+ <div class="panel">💰 <span id="money">0</span> so‘m</div>
+ <div class="panel">📦 <span id="orders">0</span>/10</div>
+ <div class="panel">⚡ <span id="speed">0</span> km/h</div>
+</div>
+<div id="mission" class="panel">🎯 Buyurtmani olish uchun sariq belgiga boring.</div>
+<div id="controls" class="panel">
+ W/S — yurish | A/D — burilish<br>
+ SHIFT — tezlik | SPACE — tormoz<br>
+ ESC — pauza
+</div>
+<div id="crosshair">+</div>
+<div id="toast"></div>
+<div id="start">
+ <section>
+  <div style="font-size:55px">🛵📦</div>
+  <h1>Kuryer Simulator PRO</h1>
+  <p>Shahar bo‘ylab buyurtmalarni yetkazib pul ishlang!</p>
+  <button id="play">O‘YINNI BOSHLASH</button>
+ </section>
+</div>
+
+<script type="module">
+import * as THREE from
+'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x91d9ee);
+scene.fog=new THREE.Fog(0x91d9ee,45,115);
+
+const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,160);
+camera.position.set(0,1.65,0);
+
+const renderer=new THREE.WebGLRenderer({
+ antialias:false,
+ powerPreference:"high-performance"
+});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=false;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x6d8c76,2));
+const sun=new THREE.DirectionalLight(0xffffff,1.5);
+sun.position.set(-20,35,15);
+scene.add(sun);
+
+const mat=c=>new THREE.MeshLambertMaterial({color:c});
+const ground=mat(0x71bd66);
+const road=mat(0x424b55);
+const sidewalk=mat(0xd4cdb6);
+const buildings=[
+ 0xffb36b,0x82c8df,0xf1d477,
+ 0xd7a6d9,0x9bd39b,0xf18d8d
+];
+
+function cube(w,h,d,m,x,y,z){
+ const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);
+ o.position.set(x,y,z);
+ scene.add(o);
+ return o;
+}
+
+cube(150,.1,150,ground,0,-.1,0);
+
+// Shahar yo‘llari
+for(let i=-2;i<=2;i++){
+ const p=i*22;
+ cube(8,.12,150,road,p,0,0);
+ cube(150,.12,8,road,0,0,p);
+ cube(1,.13,150,sidewalk,p+5,0,0);
+ cube(1,.13,150,sidewalk,p-5,0,0);
+ cube(150,.13,1,sidewalk,0,0,p+5);
+ cube(150,.13,1,sidewalk,0,0,p-5);
+}
+
+// Binolar
+for(let x=-55;x<=55;x+=22){
+ for(let z=-55;z<=55;z+=22){
+  if(Math.abs(x)<10||Math.abs(z)<10)continue;
+  const h=5+Math.random()*8;
+  const color=buildings[
+   Math.floor(Math.random()*buildings.length)
+  ];
+  cube(9,h,9,mat(color),x,h/2,z);
+  cube(4,1,.15,mat(0x496879),x,h*.6,z+4.58);
+ }
+}
+
+// Mototsiklning ko‘rinadigan qismlari
+const bike=new THREE.Group();
+scene.add(bike);
+bike.position.set(0,0,0);
+
+function bikeBox(w,h,d,c,x,y,z){
+ const o=new THREE.Mesh(
+  new THREE.BoxGeometry(w,h,d),mat(c)
+ );
+ o.position.set(x,y,z);
+ bike.add(o);
+ return o;
+}
+bikeBox(.65,.25,.75,0x277bd2,0,.75,.25);
+bikeBox(.25,.5,.3,0x263747,0,1,.25);
+bikeBox(.4,.35,.5,0xff8a3d,0,1.2,-.15);
+
+// Rul
+bikeBox(.9,.07,.08,0x202a32,0,1.2,.7);
+
+// Kamera birinchi shaxsda, rul ko‘rinadi
+camera.position.set(0,1.55,0);
+camera.rotation.order="YXZ";
+
+const markerMat=mat(0xffd52e);
+const marker=new THREE.Mesh(
+ new THREE.CylinderGeometry(.8,.8,.2,20),
+ markerMat
+);
+marker.position.set(15,.3,-18);
+scene.add(marker);
+
+let money=0,orders=0;
+let stage=0;
+let active=false,paused=false;
+let velocity=0,rotation=0;
+let time=0;
+let target={x:15,z:-18};
+
+const keys={};
+addEventListener("keydown",e=>{
+ keys[e.key.toLowerCase()]=true;
+ if(e.key==="Escape"&&active){
+  paused=!paused;
+  show(paused?"PAUZA":"Davom etmoqda");
+ }
+});
+addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+function show(msg){
+ const el=document.getElementById("toast");
+ el.textContent=msg;
+ el.style.display="block";
+ setTimeout(()=>el.style.display="none",1600);
+}
+
+function nextOrder(){
+ const spots=[
+ [35,-35],[-35,-15],[15,40],
+ [-40,35],[45,15],[-15,-45],
+ [30,45],[-45,-35],[0,48],[48,0]
+ ];
+ const s=spots[orders%spots.length];
+ target={x:s[0],z:s[1]};
+ marker.position.set(target.x,.3,target.z);
+ stage=0;
+ document.getElementById("mission").textContent=
+ "🎯 Sariq belgiga boring va buyurtmani oling.";
+}
+
+function updateHUD(){
+ document.getElementById("money").textContent=
+ money.toLocaleString("uz-UZ");
+ document.getElementById("orders").textContent=orders;
+ document.getElementById("speed").textContent=
+ Math.round(Math.abs(velocity)*12);
+}
+
+function start(){
+ document.getElementById("start").style.display="none";
+ active=true;
+ paused=false;
+ money=0;orders=0;velocity=0;rotation=0;
+ nextOrder();
+}
+
+document.getElementById("play").onclick=start;
+
+const clock=new THREE.Clock();
+const cameraOffset=new THREE.Vector3();
+const cameraLook=new THREE.Vector3();
+
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),.04);
+ time+=dt;
+
+ if(active&&!paused){
+  const forward=
+   (keys.w||keys.arrowup?1:0)-
+   (keys.s||keys.arrowdown?1:0);
+  const turn=
+   (keys.a||keys.arrowleft?1:0)-
+   (keys.d||keys.arrowright?1:0);
+
+  const max=keys.shift?1.2:.65;
+  if(forward){
+   velocity=THREE.MathUtils.damp(
+    velocity,forward*max,3,dt
+   );
+  }else{
+   velocity=THREE.MathUtils.damp(
+    velocity,0,keys[" "]?10:2,dt
+   );
+  }
+
+  rotation+=turn*dt*1.8*
+   (velocity<-.01?-1:1);
+
+  camera.position.x+=Math.sin(rotation)*velocity*dt*8;
+  camera.position.z+=Math.cos(rotation)*velocity*dt*8;
+
+  camera.position.x=THREE.MathUtils.clamp(
+   camera.position.x,-70,70
+  );
+  camera.position.z=THREE.MathUtils.clamp(
+   camera.position.z,-70,70
+  );
+
+  camera.rotation.y=rotation;
+
+  // Birinchi shaxsda rul mototsikl bilan birga ko‘rinadi
+  bike.position.copy(camera.position);
+  bike.position.y=-1.05;
+  bike.position.x+=Math.sin(rotation)*.25;
+  bike.position.z+=Math.cos(rotation)*.25;
+  bike.rotation.y=rotation;
+
+  const dx=camera.position.x-target.x;
+  const dz=camera.position.z-target.z;
+  if(Math.hypot(dx,dz)<2.5){
+   if(stage===0){
+    stage=1;
+    target={x:target.x>0?-target.x:Math.abs(target.x)+10,
+            z:target.z>0?-target.z:Math.abs(target.z)+10};
+    marker.position.set(target.x,.3,target.z);
+    marker.material=mat(0x37e78c);
+    document.getElementById("mission").textContent=
+     "🟢 Buyurtma olindi! Yashil belgiga yetkazing.";
+    show("📦 Buyurtma olindi!");
+   }else{
+    money+=25000;
+    orders++;
+    updateHUD();
+    marker.material=markerMat;
+    if(orders>=10){
+     active=false;
+     show("🏆 G‘alaba! 10 ta buyurtma bajarildi!");
+     document.getElementById("mission").textContent=
+      "🏆 O‘yin tugadi! Daromad: "+money+" so‘m";
+    }else{
+     show("✅ +25 000 so‘m!");
+     nextOrder();
+    }
+   }
+  }
+  marker.position.y=.3+Math.sin(time*3)*.2;
+  updateHUD();
+ }
+
+ renderer.render(scene,camera);
+}
+animate();
+
+addEventListener("resize",()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+ renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+});
+</script>
+</body>
+</html>
